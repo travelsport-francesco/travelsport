@@ -5,7 +5,7 @@ export default async function(){
  const start=new Date();const end=new Date(start.getTime()+91*86400000);
  const date=d=>d.toISOString().slice(0,10);
  try{
-  const url='https://api.football-data.org/v4/matches?competitions='+codes.join(',')+'&dateFrom='+date(start)+'&dateTo='+date(end);
+ const url='https://api.football-data.org/v4/competitions/FL1/matches?status=SCHEDULED';
   const r=await fetch(url,{headers:{'X-Auth-Token':token}});
   if(!r.ok)return Response.json({error:'API football-data.org : erreur HTTP '+r.status},{status:502});
   const body=await r.json();
