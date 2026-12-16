@@ -213,7 +213,7 @@ function formatDate(value) {
 async function loadFootball() {
  try {
   const response = await fetch(
-   "/.netlify/functions/football",
+   "/api/football",
    { cache: "no-store" }
   );
 
@@ -285,7 +285,7 @@ function displayFootball() {
 async function loadF1() {
  try {
   const response = await fetch(
-   "/.netlify/functions/f1",
+   "/api/f1",
    { cache: "no-store" }
   );
 
