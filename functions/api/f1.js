@@ -1,4 +1,4 @@
-/ TRAVELSPORT V9 - Formule 1 Cloudflare
+// TRAVELSPORT V9 - Formule 1 Cloudflare
 
 export async function onRequest() {
   try {
