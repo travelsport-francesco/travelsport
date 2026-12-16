@@ -1,69 +1,65 @@
-// TRAVELSPORT V10 - Calendrier Formule 1
-// Cloudflare Pages - Cache et protection HTTP 429
+// TRAVELSPORT V10 - Formule 1 avec Cloudflare KV
 
-const CACHE_SECONDS = 21600;
-const STALE_SECONDS = 604800;
+const CACHE_KEY = "f1_calendar";
+const UPDATE_INTERVAL = 24 * 60 * 60 * 1000;
 
 export async function onRequest(context) {
-  const cache = caches.default;
+  const kv = context.env.F1_CACHE;
 
-  const cacheKey = new Request(
-    "https://travelsport.pages.dev/api/f1-calendar-cache"
-  );
+  if (!kv) {
+    console.error("Liaison F1_CACHE introuvable");
+    return Response.json(
+      { error: "Stockage F1 non configure.", races: [] },
+      { status: 503 }
+    );
+  }
 
-  const cached = await cache.match(cacheKey);
+  const now = Date.now();
+  let saved = null;
 
-  // Utiliser le calendrier en cache si disponible
-  if (cached) {
-    return cached;
+  try {
+    saved = await kv.get(CACHE_KEY, "json");
+  } catch (error) {
+    console.error("Lecture KV :", error);
+  }
+
+  // Retourner les donnees recentes
+  if (
+    saved &&
+    Array.isArray(saved.races) &&
+    now - saved.updatedAt < UPDATE_INTERVAL
+  ) {
+    return Response.json({ races: saved.races });
   }
 
   try {
-    const now = new Date();
-    const year = now.getUTCFullYear();
+    const year = new Date().getUTCFullYear();
     const races = [];
 
-    // Saison actuelle et saison suivante
     for (const season of [year, year + 1]) {
       const url =
         `https://api.jolpi.ca/ergast/f1/${season}/races/?limit=100`;
 
       const response = await fetch(url, {
-        headers: {
-          Accept: "application/json"
-        }
+        headers: { Accept: "application/json" }
       });
 
-      if (response.status === 429) {
-        console.error("F1 : limite API atteinte");
-        continue;
-      }
-
       if (!response.ok) {
-        console.error(
-          `F1 : erreur HTTP ${response.status}`
-        );
-        continue;
+        throw new Error(`API F1 : HTTP ${response.status}`);
       }
 
       const data = await response.json();
-      const calendar =
-        data.MRData?.RaceTable?.Races || [];
+      const calendar = data.MRData?.RaceTable?.Races || [];
 
       for (const race of calendar) {
         if (!race.date) continue;
 
         const utcDate =
-          race.date + "T" +
-          (race.time || "00:00:00Z");
+          race.date + "T" + (race.time || "00:00:00Z");
 
-        const timestamp =
-          new Date(utcDate).getTime();
+        const timestamp = Date.parse(utcDate);
 
-        if (
-          !Number.isFinite(timestamp) ||
-          timestamp < Date.now()
-        ) {
+        if (!Number.isFinite(timestamp) || timestamp < now) {
           continue;
         }
 
@@ -71,62 +67,51 @@ export async function onRequest(context) {
           season: race.season,
           round: race.round,
           name: race.raceName,
-          circuit:
-            race.Circuit?.circuitName || "",
-          country:
-            race.Circuit?.Location?.country || "",
-          city:
-            race.Circuit?.Location?.locality || "",
+          circuit: race.Circuit?.circuitName || "",
+          country: race.Circuit?.Location?.country || "",
+          city: race.Circuit?.Location?.locality || "",
           utcDate
         });
       }
     }
 
     races.sort(
-      (a, b) =>
-        new Date(a.utcDate) -
-        new Date(b.utcDate)
+      (a, b) => Date.parse(a.utcDate) - Date.parse(b.utcDate)
     );
 
-    // Ne jamais mettre en cache une liste vide
     if (races.length === 0) {
-      return Response.json(
-        {
-          error: "Calendrier F1 temporairement indisponible.",
-          races: []
-        },
-        { status: 503 }
-      );
+      throw new Error("Aucune course future disponible");
     }
 
-    const result = Response.json(
-      { races },
-      {
-        headers: {
-          "Cache-Control":
-            `public, max-age=${CACHE_SECONDS}`
-        }
-      }
+    await kv.put(
+      CACHE_KEY,
+      JSON.stringify({
+        updatedAt: now,
+        races
+      })
     );
 
-    context.waitUntil(
-      cache.put(cacheKey, result.clone())
-    );
-
-    return result;
+    return Response.json({ races });
 
   } catch (error) {
-    console.error(
-      "ERREUR F1 TRAVELSPORT V10:",
-      error
-    );
+    console.error("ERREUR F1 TRAVELSPORT V10:", error);
+
+    // Conserver les dernieres donnees disponibles
+    if (saved && Array.isArray(saved.races)) {
+      return Response.json({
+        races: saved.races.filter(
+          race => Date.parse(race.utcDate) >= now
+        ),
+        cached: true
+      });
+    }
 
     return Response.json(
       {
-        error: "Calendrier F1 indisponible.",
+        error: "Calendrier F1 temporairement indisponible.",
         races: []
       },
-      { status: 502 }
+      { status: 503 }
     );
   }
 }
