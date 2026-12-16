@@ -59,10 +59,11 @@ export async function onRequest() {
       }
     );
 
-  } catch (error) {
-    return Response.json(
-      { error: "Calendrier F1 indisponible." },
-      { status: 502 }
-    );
-  }
+ } catch (error) {
+ console.error("ERREUR F1 TRAVELSPORT:", error);
+
+ return Response.json(
+  { error: "Calendrier F1 indisponible." },
+  { status: 502 }
+ );
 }
